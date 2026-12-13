@@ -1,0 +1,345 @@
+% =====================================================================
+%  Generative Recommendation -- Final Project Presentation (9 minutes)
+%  EECS 6412 Data Mining, York University
+%  Compile with pdflatex (Overleaf: default settings). Theme: metropolis.
+%  Suggested timing is in the comment above each frame (total ~9 min).
+% =====================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17, every axis/.append style={legend cell align=left},
+  barleg/.style={legend image code/.code={\fill[##1] (0cm,-0.08cm) rectangle (0.22cm,0.14cm);}}}
+
+% ---------- colours ----------
+\definecolor{tigerc}{HTML}{8C8C8C}
+\definecolor{letterc}{HTML}{1F77B4}
+\definecolor{bestc}{HTML}{2CA02C}
+\definecolor{warnc}{HTML}{D62728}
+\definecolor{llmc}{HTML}{FF7F0E}
+\definecolor{softbg}{HTML}{F2F5F9}
+\newcommand{\best}[1]{\textbf{\color{bestc}#1}}
+\newcommand{\bad}[1]{\textbf{\color{warnc}#1}}
+\newcommand{\keybox}[1]{%
+  \begin{center}\colorbox{softbg}{\parbox{0.94\linewidth}{\small #1}}\end{center}}
+
+\title{Generative Recommendation: Final Results}
+\subtitle{Semantic-ID Tokenizers (TIGER vs.\ LETTER) and Prompt-Based LLM Rankers}
+\author{Kushaghra Sharma \quad Mostafa Mahmoud}
+\institute{EECS 6412 Data Mining \,·\, York University \,·\, Fall 2026}
+\date{}
+
+\begin{document}
+
+% ---------------------------------------------------------------- 0:00
+\maketitle
+
+% ---------------------------------------------------------------- ~0:50
+\begin{frame}{Since the survey: three questions we answered}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Q1 \;Generalization.} Does LETTER still beat a TIGER-style tokenizer on a \emph{second} dataset?
+
+\medskip
+\textbf{Q2 \;Better semantic IDs.} Which change to ID construction helps most?
+\\{\small richer embeddings \,·\, semantic/collaborative balance \,·\, code balance}
+
+\medskip
+\textbf{Q3 \;Prompt-based LLMs.} How well do LLMs rank items zero-shot, and how much does the prompt matter?
+
+\column{0.42\textwidth}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & \textbf{Beauty} & \textbf{Instruments}\\
+\midrule
+Users & 22,363 & 24,772\\
+Items & 12,101 & 9,922\\
+Interactions & 198k & 206k\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{itemize}\small
+\item Same generator for all ID runs: 4+4-layer T5, beam 20, full catalogue
+\item Metrics: Recall@K, NDCG@K
+\item Split: leave-one-out \hfill\emph{(slide 7)}
+\item 2$\times$T4 GPUs (Kaggle), seed 42
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~1:40
+\begin{frame}{Q1 \;LETTER beats TIGER on both datasets}
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{\textbf{Beauty}} & \multicolumn{2}{c}{\textbf{Instruments}}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Tokenizer & IDs & R@10 & N@10 & R@10 & N@10\\
+\midrule
+TIGER-style (plain RQ-VAE) & ours & 0.0592 & 0.0317 & 0.1069 & 0.0805\\
+LETTER & released / ours & \best{0.0662} & \best{0.0356} & 0.1091 & 0.0815\\
+LETTER, $\alpha{=}0.1$ (Q2) & ours & 0.0641 & 0.0339 & \best{0.1105} & \best{0.0817}\\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Gain of LETTER over TIGER}} & \best{+11.8\%} & \best{+12.3\%} & \best{+3.4\%} & \best{+1.5\%}\\
+\midrule
+\multicolumn{2}{@{}l}{\color{gray}Paper: TIGER $\rightarrow$ LETTER} & \color{gray}.0610$\rightarrow$.0672 & \color{gray}.0331$\rightarrow$.0364 & \color{gray}.1058$\rightarrow$.1122 & \color{gray}.0797$\rightarrow$.0831\\
+\bottomrule
+\end{tabular}}
+
+\vspace{0.6em}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{itemize}\small
+\item Our TIGER baseline \emph{matches the paper} on Instruments (.1069 vs .1058)
+\item Same pattern as the paper: larger gain on Beauty than on Instruments
+\end{itemize}
+\column{0.48\textwidth}
+\begin{itemize}\small
+\item Remaining gap to paper: 3k vs 20k tokenizer epochs, mpnet vs LLaMA-7B embeddings
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~2:40
+\begin{frame}{Why LETTER helps: it builds better IDs, not fewer collisions}
+\begin{columns}[c]
+\column{0.58\textwidth}
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, barleg, bar width=18pt, width=\linewidth, height=5.0cm,
+  ymin=0, ymax=0.72, ytick=\empty, axis y line=none, axis x line*=bottom,
+  symbolic x coords={L1 codes used,CF-neighbour overlap},
+  xtick=data, x tick label style={font=\small, align=center, text width=2.4cm},
+  enlarge x limits=0.5, legend style={at={(0.5,1.02)},anchor=south,legend columns=-1,font=\small,draw=none},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  point meta=explicit symbolic]
+\addplot[fill=tigerc,draw=none] coordinates {(L1 codes used,0.371)[95] (CF-neighbour overlap,0.469)[.053]};
+\addplot[fill=letterc,draw=none] coordinates {(L1 codes used,0.566)[145] (CF-neighbour overlap,0.546)[.061]};
+\legend{TIGER-style, LETTER}
+\end{axis}
+\end{tikzpicture}\par
+{\scriptsize Instruments tokenizers. L1 = first codebook level (of 256 codes). CF overlap = share of codes common with the item's nearest collaborative neighbour (SASRec).}
+
+\column{0.40\textwidth}
+\begin{itemize}\small
+\item \textbf{Diversity loss works:} +53\% first-level codes used (95$\rightarrow$145)
+\item \textbf{Collaborative loss works:} co-bought items share codes +17\% more often
+\item \textbf{Collisions were never the problem:} 0.18\% for both
+\end{itemize}
+\keybox{Better IDs = more collaborative structure + more even code use.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~3:40
+\begin{frame}{Q2 \;Improving semantic IDs: one change at a time (Instruments)}
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Tokenizer variant & R@10 & N@10 & L1 codes & CF overlap & Collisions\\
+\midrule
+TIGER-style (reference) & 0.1069 & 0.0805 & 95 & 0.053 & 0.18\%\\
+LETTER ($\alpha{=}0.02$, $\beta{=}10^{-4}$, mpnet) & 0.1091 & 0.0815 & 145 & 0.061 & 0.18\%\\
+\midrule
+\textbf{+ collaborative weight} $\alpha{=}0.1$ & \best{0.1105} & \best{0.0817} & 156 & \best{0.112} & 0.16\%\\
++ diversity weight $\beta{=}10^{-3}$ & 0.1071 & 0.0804 & \best{182} & 0.054 & 0.16\%\\
++ LLM embeddings (Qwen3-Emb-0.6B) & 0.1091 & 0.0809 & 149 & 0.063 & 0.22\%\\
+\bottomrule
+\end{tabular}
+
+\vspace{0.7em}
+\begin{columns}[T]
+\column{0.32\textwidth}
+\textbf{\color{bestc}Collaborative signal = main lever.}\\
+\small CF overlap nearly doubles; best R@10 (+3.4\% over TIGER).
+\column{0.32\textwidth}
+\textbf{\color{warnc}Balance is not the goal.}\\
+\small Most even codebook, but co-bought items get split apart $\Rightarrow$ back to TIGER level.
+\column{0.32\textwidth}
+\textbf{Text is not the bottleneck.}\\
+\small A small LLM encoder gives no gain over mpnet.
+\end{columns}
+
+\vspace{0.4em}
+{\scriptsize\color{gray} Single seed; differences below $\approx$0.002 may be noise.}
+\end{frame}
+
+% ---------------------------------------------------------------- ~4:50
+\begin{frame}{Q3 \;Prompt-based LLM ranking (LLMRank protocol, zero-shot)}
+\begin{columns}[T]
+\column{0.40\textwidth}
+\small
+\textbf{Setup} (Hou et al., ECIR'24)
+\begin{itemize}\small
+\item 2,000 test users / dataset
+\item 20 candidates = true item + 19 others
+\item Qwen2.5-Instruct 1.5B / 3B / 7B, no training
+\item 4 prompts: \emph{basic}, \emph{recency}, \emph{in-context example}, \emph{bootstrapping} (3 shuffles)
+\end{itemize}
+\keybox{LLM best prompt is barely above random. SASRec is \textbf{2.1--2.3$\times$} better.}
+
+\column{0.58\textwidth}
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, barleg, bar width=9pt, width=\linewidth, height=5.4cm,
+  ymin=0, ymax=0.72, ylabel={NDCG@10}, ylabel style={font=\small},
+  symbolic x coords={Instruments,Beauty}, xtick=data, enlarge x limits=0.45,
+  x tick label style={font=\small}, y tick label style={font=\scriptsize},
+  legend style={at={(0.5,1.02)},anchor=south,legend columns=2,font=\scriptsize,draw=none},
+  nodes near coords, nodes near coords style={font=\tiny,/pgf/number format/fixed,/pgf/number format/precision=2}]
+\addplot[fill=tigerc!60,draw=none] coordinates {(Instruments,0.2232) (Beauty,0.2288)};
+\addplot[fill=llmc,draw=none] coordinates {(Instruments,0.2665) (Beauty,0.2562)};
+\addplot[fill=tigerc,draw=none] coordinates {(Instruments,0.5063) (Beauty,0.3752)};
+\addplot[fill=letterc,draw=none] coordinates {(Instruments,0.6256) (Beauty,0.5423)};
+\legend{Random order, LLM 3B (recency), Popularity, SASRec}
+\end{axis}
+\end{tikzpicture}\par
+{\scriptsize Candidates = true item + 19 random items. With hard candidates (SASRec top-19) all prompts are at random level: N@10 0.218--0.227 vs 0.223.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~6:00
+\begin{frame}{Q3 \;What goes wrong: position bias, popularity, size, cost}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, barleg, bar width=8pt, width=\linewidth, height=4.9cm,
+  ymin=0, ymax=0.5, ylabel={Hit@5}, ylabel style={font=\small},
+  symbolic x coords={1--5,6--10,11--15,16--20}, xtick=data,
+  xlabel={position where the true item was shown}, xlabel style={font=\scriptsize},
+  x tick label style={font=\scriptsize}, y tick label style={font=\scriptsize},
+  legend style={at={(0.02,0.98)},anchor=north west,font=\scriptsize,draw=none,fill=none}]
+\addplot[fill=warnc!80,draw=none] coordinates {(1--5,0.2251) (6--10,0.1414) (11--15,0.1845) (16--20,0.4191)};
+\addplot[fill=letterc,draw=none] coordinates {(1--5,0.2470) (6--10,0.1947) (11--15,0.2232) (16--20,0.2776)};
+\legend{Recency prompt, Bootstrapping}
+\end{axis}
+\end{tikzpicture}\par
+{\scriptsize Instruments, Qwen2.5-3B (Beauty: same pattern, 0.42 vs 0.14).}
+
+\column{0.48\textwidth}
+\begin{itemize}\small
+\item \textbf{Position bias:} items shown last are \bad{3$\times$} more likely in the top-5. \textbf{Bootstrapping removes most of it}, as LLMRank claims.
+\item \textbf{Popularity bias:} top-1 pick at 88th popularity percentile; true item at 72nd.
+\end{itemize}
+\vspace{-0.3em}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & Full list & N@10 & s/call\\
+\midrule
+Qwen 1.5B & 18--42\% & 0.240$^\ast$ & 0.42\\
+Qwen 3B & 87\% & 0.226 & 0.73\\
+Qwen 7B (4-bit) & 95\% & \bad{0.201} & 1.81\\
+\midrule
+LETTER-TIGER & 100\% (trie) & full catalogue & \best{0.04}\\
+\bottomrule
+\end{tabular}
+
+{\tiny $^\ast$mostly incomplete lists filled in shown order. Hard candidates; random = 0.229.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~7:10  (SPECIAL SLIDE)
+\begin{frame}{Special: why leave-one-out, and where it leaks}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\textbf{Protocol (TIGER, LETTER, LC-Rec, ours)}\\[0.2em]
+\begin{tikzpicture}[box/.style={draw,minimum height=0.42cm,minimum width=0.62cm,font=\tiny,inner sep=1pt}]
+\foreach \i/\c in {0/tigerc!35,1/tigerc!35,2/tigerc!35,3/tigerc!35}{\node[box,fill=\c] at (\i*0.66,0) {$i_{\the\numexpr\i+1\relax}$};}
+\node[box,fill=llmc!50] at (4*0.66,0) {$i_{n-1}$};
+\node[box,fill=warnc!50] at (5*0.66,0) {$i_n$};
+\node[font=\tiny,anchor=north] at (1*0.66,-0.25) {train};
+\node[font=\tiny,anchor=north] at (4*0.66,-0.25) {valid};
+\node[font=\tiny,anchor=north] at (5*0.66,-0.25) {test};
+\end{tikzpicture}
+
+\medskip
+\textbf{Why the authors chose it}
+\begin{itemize}\scriptsize
+\item \textbf{Comparability:} standard since SASRec; used by P5, TIGER, LETTER
+\item \textbf{One test item per user:} clean next-item task, Recall@K = Hit@K
+\item \textbf{Sparse data} ($\approx$8 buys/user): keeps the most training data
+\item \textbf{Reproducible:} released files are ordered lists with \emph{no timestamps}
+\end{itemize}
+
+\column{0.48\textwidth}
+\textbf{The leak: each user is split on their own clock}\\[0.1em]
+\begin{tikzpicture}[x=0.55cm,y=0.48cm,
+  tr/.style={circle,fill=tigerc,inner sep=1.6pt},
+  te/.style={circle,fill=warnc,inner sep=2pt}]
+\draw[-{Stealth},thick] (0,0) -- (9.4,0) node[right,font=\tiny]{global time};
+\node[font=\tiny,anchor=east] at (0,2.2) {User A};
+\node[font=\tiny,anchor=east] at (0,1.1) {User B};
+\foreach \x in {0.6,1.8,2.7}{\node[tr] at (\x,2.2){};}
+\node[te] at (3.6,2.2){}; \node[font=\tiny,above] at (3.6,2.35){test A};
+\foreach \x in {4.6,6.0,7.2}{\node[tr] at (\x,1.1){};}
+\node[te] at (8.6,1.1){};
+\draw[dashed,warnc] (3.6,-0.1) -- (3.6,2.0);
+\draw[-{Stealth},warnc,thick] (6.0,0.75) to[bend left=25] node[below,font=\tiny,text=warnc]{trained on the future} (3.9,0.4);
+\end{tikzpicture}
+
+\vspace{-0.4em}
+\begin{itemize}\scriptsize
+\item B's \emph{training} buys come \emph{after} A's test buy: the model learns future trends (e.g.\ popularity) (Ji et al., TOIS'23; Sun, SIGIR'23)
+\item Our CF embeddings and popularity use only training parts: \textbf{no label leak}, but the \textbf{time leak remains}
+\end{itemize}
+\vspace{-0.5em}
+\keybox{\scriptsize\textbf{Impact:} all numbers are likely optimistic, comparable only within this protocol. \textbf{Fix:} global temporal split (train $<t\le$ test), which needs timestamped data.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- ~8:20
+\begin{frame}{Conclusions and future work}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Conclusions}
+\begin{enumerate}\small
+\item LETTER $>$ TIGER on \textbf{both} datasets (+2 to +12\% R@10); baselines reproduce the paper
+\item \textbf{Collaborative signal is the main lever} ($\alpha{=}0.1$ best); forcing even codes or richer text does not help
+\item \textbf{Small LLMs, zero-shot, do not rank well:} near random, 3$\times$ position bias, popularity bias, 18--55$\times$ slower than a trie-constrained generator
+\end{enumerate}
+
+\column{0.42\textwidth}
+\textbf{Future work}
+\begin{itemize}\small
+\item Global temporal split (fix the leak)
+\item LLMs that read semantic IDs (LC-Rec, LETTER-LC-Rec): combine both families
+\item End-to-end tokenizer + generator; tune $\alpha$ per dataset
+\item Multiple seeds, MovieLens
+\end{itemize}
+\end{columns}
+
+\vspace{0.8em}
+\keybox{\centering\textbf{Better item IDs matter more than bigger language models}: a 4-layer T5 with good semantic IDs beats a 7B LLM that ranks only 20 items.}
+\end{frame}
+
+% ---------------------------------------------------------------- ~9:00
+\begin{frame}[standout]
+Thank you! \\[0.4em]
+\normalsize Questions?
+\end{frame}
+
+% ---------------------------------------------------------------- backup
+\appendix
+\begin{frame}{Backup: references}
+\scriptsize
+\begin{itemize}
+\item S.~Rajput et al. Recommender Systems with Generative Retrieval (TIGER). NeurIPS 2023.
+\item W.~Wang et al. Learnable Item Tokenization for Generative Recommendation (LETTER). CIKM 2024.
+\item Y.~Hou et al. Large Language Models are Zero-Shot Rankers for Recommender Systems (LLMRank). ECIR 2024.
+\item B.~Zheng et al. Adapting LLMs by Integrating Collaborative Semantics for Recommendation (LC-Rec). ICDE 2024.
+\item W.-C.~Kang, J.~McAuley. Self-Attentive Sequential Recommendation (SASRec). ICDM 2018.
+\item Y.~Ji, A.~Sun, J.~Zhang, C.~Li. A Critical Study on Data Leakage in Recommender System Offline Evaluation. ACM TOIS 41(3), 2023.
+\item A.~Sun. Take a Fresh Look at Recommender Systems from an Evaluation Standpoint. SIGIR 2023.
+\item Qwen Team. Qwen2.5 Technical Report, 2024; Qwen3-Embedding, 2025.
+\end{itemize}
+\end{frame}
+
+\end{document}
